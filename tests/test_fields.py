@@ -3,6 +3,7 @@ import copy
 import datetime
 import os
 from decimal import Decimal
+from io import BytesIO
 from unittest.mock import patch
 
 import django
@@ -10,6 +11,7 @@ import pytest
 import pytz
 from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
+from PIL import Image
 from rest_framework import serializers
 from rest_framework.fields import DecimalField
 
@@ -80,6 +82,27 @@ class DownloadableBase64ImageSerializer(serializers.Serializer):
 
 
 class Base64ImageSerializerTests(TestCase):
+
+    def test_default_image_types(self):
+        field = Base64ImageField()
+        for image_format, extension in [('JPEG', 'jpg'), ('PNG', 'png'), ('GIF', 'gif'), ('WEBP', 'webp')]:
+            with self.subTest(image_format=image_format):
+                buffer = BytesIO()
+                Image.new('RGB', (1, 1)).save(buffer, format=image_format)
+                encoded = base64.b64encode(buffer.getvalue()).decode('ascii')
+
+                uploaded = field.run_validation(encoded)
+
+                self.assertTrue(uploaded.name.endswith('.' + extension))
+                self.assertEqual(uploaded.read(), buffer.getvalue())
+
+    def test_rejects_unsupported_image_type(self):
+        buffer = BytesIO()
+        Image.new('RGB', (1, 1)).save(buffer, format='BMP')
+        encoded = base64.b64encode(buffer.getvalue()).decode('ascii')
+
+        with self.assertRaisesMessage(ValidationError, str(Base64ImageField.INVALID_TYPE_MESSAGE)):
+            Base64ImageField().run_validation(encoded)
 
     def test_create(self):
         """
